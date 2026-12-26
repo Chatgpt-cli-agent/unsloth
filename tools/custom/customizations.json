@@ -7,14 +7,28 @@
   "capabilities": [
     {
       "id": "computer-use-live-mjpeg-mcp",
-      "name": "Standalone HTTP MCP (32 cu_* tools) + True Continuous MJPEG Live Computer View",
+      "name": "Vendored Computer Use (Unsloth's own eyes and hands) + HTTP MCP (32 cu_* tools) + True Continuous MJPEG Live Computer View",
       "endpoint": "http://127.0.0.1:28290/mcp",
       "liveViewUrl": "http://127.0.0.1:28290/live",
       "service": "unsloth-computer-use.service",
+      "vendoredInto": "studio/computer-use",
+      "vendorSource": "/home/thegrimreaper/Projects/Strata/app/host/server/computer-use",
+      "runtimeDependencyOnStrata": false,
+      "fileCount": 35,
       "files": [
-        "/home/thegrimreaper/.local/share/unsloth-computer-use/server.mjs",
+        "studio/computer-use/server.mjs",
+        "studio/computer-use/service.mjs",
+        "studio/computer-use/desktop.mjs",
+        "studio/computer-use/tools.mjs",
+        "studio/computer-use/monitor.mjs",
+        "studio/computer-use/routes.mjs",
+        "studio/computer-use/external-env.mjs",
+        "studio/computer-use/PROVENANCE.md",
+        "studio/computer-use/opensky/",
+        "studio/computer-use/skill/SKILL.md",
         "/home/thegrimreaper/.config/systemd/user/unsloth-computer-use.service"
-      ]
+      ],
+      "note": "Ported out of Strata so Unsloth does not import from /home/thegrimreaper/Projects/Strata at runtime. Branding renamed Strata -> Unsloth; behaviour unchanged. OpenSky engine is MIT, see studio/computer-use/opensky/LICENSE."
     },
     {
       "id": "precision-skill-router",

@@ -1,0 +1,6 @@
+{
+  "name": "opensky-engine",
+  "private": true,
+  "type": "commonjs",
+  "license": "MIT"
+}
