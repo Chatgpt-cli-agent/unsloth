@@ -190,6 +190,10 @@ def compile_check(backend: Path):
     ]
     present = [str(backend / f) for f in files if (backend / f).is_file()]
     if not present:
+        # editable install: the repo itself is the app
+        present = [str(REPO / "studio" / "backend" / f) for f in files
+                   if (REPO / "studio" / "backend" / f).is_file()]
+    if not present:
         return False, "none of the customized modules are installed"
     cand = sorted(Path("/home/thegrimreaper/.unsloth/studio").glob("unsloth_studio/bin/python"))
     py = str(cand[0]) if cand else sys.executable
