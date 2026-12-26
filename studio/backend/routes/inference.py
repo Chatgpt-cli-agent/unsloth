@@ -6691,6 +6691,32 @@ def _plain_content(message):
     return content
 
 
+def _latest_user_text_from(messages) -> str:
+    """Last user turn as plain text, for skill routing and task acceptance.
+
+    Accepts both the dict form and pydantic message objects. Returns "" when the
+    conversation has no user text, which makes route_skills_for_turn() and
+    build_acceptance_context() no-ops rather than guessing.
+    """
+    for message in reversed(messages or []):
+        role = message.get("role") if isinstance(message, dict) else getattr(message, "role", None)
+        if role != "user":
+            continue
+        content = message.get("content") if isinstance(message, dict) else getattr(message, "content", None)
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text":
+                    parts.append(str(part.get("text", "")))
+                elif getattr(part, "type", None) == "text":
+                    parts.append(str(getattr(part, "text", "")))
+            return " ".join(p for p in parts if p)
+        return ""
+    return ""
+
+
 def _skill_tool_tip(
     *,
     can_create: bool,
@@ -34871,6 +34897,8 @@ async def _proxy_to_external_provider(
                 full_access = bool(payload.bypass_permissions),
                 user_folder = await _tools_run_in_user_folder(payload, studio_tool_payloads),
                 full_access_only = True,
+                user_text = _latest_user_text_from(payload.messages),
+                session_id = getattr(payload, "session_id", None),
             )
             if payload.tool_choice != "none":
                 _codex_nudge = _apply_compaction_nudge(
@@ -35524,6 +35552,8 @@ async def _proxy_to_external_provider(
             full_access = bool(payload.bypass_permissions),
             user_folder = await _tools_run_in_user_folder(payload, external_studio_tools),
             full_access_only = True,
+            user_text = _latest_user_text_from(payload.messages),
+            session_id = getattr(payload, "session_id", None),
         )
         # Without this nudge the model doesn't know evicted turns exist; skip it when calls are disabled.
         if not _calls_disabled:
@@ -39640,6 +39670,8 @@ async def produce_openai_chat_completions(
                 model_name = model_name,
                 full_access = bool(payload.bypass_permissions),
                 user_folder = await _tools_run_in_user_folder(payload, tools_to_use),
+                user_text = _latest_user_text_from(payload.messages),
+                session_id = getattr(payload, "session_id", None),
             )
 
             _nudge = await _apply_rag_nudge(_nudge, tools_to_use, rag_scope = payload.rag_scope)
@@ -41913,6 +41945,8 @@ async def produce_openai_chat_completions(
             model_name = model_name,
             full_access = bool(payload.bypass_permissions),
             user_folder = await _tools_run_in_user_folder(payload, _sf_tools_to_use),
+            user_text = _latest_user_text_from(payload.messages),
+            session_id = getattr(payload, "session_id", None),
         )
 
         _sf_nudge = await _apply_rag_nudge(_sf_nudge, _sf_tools_to_use, rag_scope = payload.rag_scope)
@@ -53611,6 +53645,8 @@ async def anthropic_messages(
             model_name = model_name,
             full_access = _full_access,
             user_folder = await _tools_run_in_user_folder(payload, openai_tools),
+            user_text = _latest_user_text_from(openai_messages),
+            session_id = getattr(payload, "session_id", None),
         )
 
         if _nudge:
