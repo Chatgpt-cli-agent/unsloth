@@ -79,10 +79,13 @@ def test_objective_updates_and_extracts_explicit_items():
             data_dir=tmp,
         )
         tracker = ta.get_session_acceptance("t-update", data_dir=tmp)
+        # The objective follows the current task instead of freezing on turn 1.
         assert "fix the auth refresh bug" in tracker.state["objective"]
-        assert len(tracker.state["items"]) == 2
-        assert not tracker.can_complete()["ok"]
-        assert "2 mandatory item(s) remain pending" in block
+        # Bullets are NOT harvested as requirements: pasted reports would otherwise
+        # become permanent pending items that nothing can ever resolve.
+        assert tracker.state["items"] == []
+        assert tracker.can_complete()["ok"]
+        assert "mandatory item(s) remain pending" not in block
 
 
 def test_all_chat_nudge_call_sites_pass_user_text_and_session_id():
