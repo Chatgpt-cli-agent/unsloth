@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "branch": "local/custom",
+  "baseCommit": "dba26e32",
+  "installedBackendPath": "/home/thegrimreaper/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/studio/backend",
+  "backupDir": "/home/thegrimreaper/.local/share/unsloth/custom-backups/20261226-pre-port",
+  "capabilities": [
+    {
+      "id": "computer-use-live-mjpeg-mcp",
+      "name": "Standalone HTTP MCP (32 cu_* tools) + True Continuous MJPEG Live Computer View",
+      "endpoint": "http://127.0.0.1:28290/mcp",
+      "liveViewUrl": "http://127.0.0.1:28290/live",
+      "service": "unsloth-computer-use.service",
+      "files": [
+        "/home/thegrimreaper/.local/share/unsloth-computer-use/server.mjs",
+        "/home/thegrimreaper/.config/systemd/user/unsloth-computer-use.service"
+      ]
+    },
+    {
+      "id": "precision-skill-router",
+      "name": "Precision SkillRouter (min_score=6.0, relative_cutoff=0.35, SHA-256 dedupe, token telemetry)",
+      "files": [
+        "studio/backend/core/inference/skill_router.py"
+      ]
+    },
+    {
+      "id": "task-acceptance-and-guards",
+      "name": "TaskAcceptanceTracker, DuplicateReadGuard, AGENTS.md loader, and RattleAcceptanceTracker",
+      "files": [
+        "studio/backend/core/inference/task_acceptance.py",
+        "studio/backend/core/inference/global_policy.py",
+        "studio/backend/core/inference/rattle_verification.py",
+        "studio/backend/routes/inference.py"
+      ]
+    },
+    {
+      "id": "ollama-cloud-provider",
+      "name": "Ollama Cloud (https://ollama.com/v1, 30 live models, encrypted in credential_secrets)",
+      "dbTable": "llm_providers",
+      "providerId": "dcdae4424519467f"
+    },
+    {
+      "id": "sterling-default-assistant",
+      "name": "Sterling v1.0 + portrait + 6 starters in studio.db",
+      "dbTable": "characters",
+      "characterId": "assistant-sterling",
+      "avatarPath": "/home/thegrimreaper/.unsloth/studio/characters/assistant-sterling.img"
+    }
+  ],
+  "skillsDir": "/home/thegrimreaper/.agents/skills"
+}
