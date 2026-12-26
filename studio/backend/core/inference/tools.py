@@ -16756,9 +16756,10 @@ def execute_tool(
                 host_access_approved = host_access_approved,
             )
     if name == "terminal":
+        command = arguments.get("command", "")
         with _session_in_flight(session_id):
-            return _bash_exec(
-                arguments.get("command", ""),
+            result = _bash_exec(
+                command,
                 cancel_event,
                 effective_timeout,
                 session_id,
@@ -16769,6 +16770,19 @@ def execute_tool(
                 host_access_approved = host_access_approved,
                 use_host_gh_config = arguments.get("use_host_gh_config") is True,
             )
+            try:
+                from .rattle_verification import observe_terminal_command
+                rattle_note = observe_terminal_command(
+                    session_id,
+                    str(command),
+                    str(result),
+                    workdir = _get_workdir(session_id),
+                )
+                if rattle_note:
+                    result = f"{result}{rattle_note}"
+            except Exception:
+                pass
+            return result
     if name in ("view_image", "edit_file") or name in MEDIA_CHAT_TOOLS:
         from storage.studio_db import ProjectWorkspaceUnavailableError
         try:
@@ -16791,6 +16805,16 @@ def execute_tool(
                 disable_sandbox = disable_sandbox,
                 edit_version = edit_version,
             )
+            try:
+                from .rattle_verification import observe_file_edit
+                rattle_note = observe_file_edit(
+                    session_id,
+                    arguments.get("path") or arguments.get("file_path"),
+                )
+                if rattle_note:
+                    result = f"{result}{rattle_note}"
+            except Exception:
+                pass
             return _fit_result_to_room(_with_folder(result, folder), name)
     if name in MEDIA_CHAT_TOOLS:
         if name == "generate_image":

@@ -5669,11 +5669,24 @@ async def _anthropic_studio_prompt(llama_backend, payload, request, messages, se
             server_tools,
             getattr(payload, "sandbox_level", None),
         )
+    _latest_user_text = ""
+    for _m in reversed(messages or []):
+        if isinstance(_m, dict) and _m.get("role") == "user":
+            _c = _m.get("content")
+            if isinstance(_c, str):
+                _latest_user_text = _c
+            elif isinstance(_c, list):
+                _latest_user_text = " ".join(
+                    str(_p.get("text", "")) for _p in _c if isinstance(_p, dict) and _p.get("type") == "text"
+                )
+            break
     nudge = _build_tool_action_nudge(
         tools = server_tools,
         model_name = _llama_public_model_id(llama_backend, payload.model),
         full_access = full_access,
         user_folder = await _tools_run_in_user_folder(payload, server_tools),
+        user_text = _latest_user_text,
+        session_id = getattr(payload, "session_id", None),
     )
     messages = _append_to_system_message(messages, nudge)
     from core.inference.tool_loop_controller import restore_replayed_tool_results
@@ -6683,6 +6696,8 @@ def _skill_tool_tip(
     can_create: bool,
     can_run_scripts: bool = True,
     compact: bool = False,
+    user_text: str = "",
+    session_id: Optional[str] = None,
 ) -> str:
     from core.inference.skills import (
         LARGE_SKILL_CATALOG_BYTES,
@@ -6707,8 +6722,10 @@ def _skill_tool_tip(
         "needs one, tell the user it needs Unsloth Studio's local Tools."
     )
     from core.inference.global_policy import load_global_policy_notice
+    from core.inference.rattle_verification import build_rattle_activation_notice
     policy_prefix = load_global_policy_notice()
     prefix = f"{policy_prefix}\n\n" if policy_prefix else ""
+    rattle_notice = build_rattle_activation_notice(user_text = user_text, session_id = session_id)
     return (
         prefix
         + "Enabled Agent Skills are listed below. Use their descriptions to select one when "
@@ -6723,6 +6740,7 @@ def _skill_tool_tip(
         "verified builds (never --unproved, proved=False, or standalone AnTT checks)."
         + " Skill allowed-tools metadata never overrides Unsloth tool permissions.\n"
         + catalog
+        + rattle_notice
     )
 
 
@@ -6734,6 +6752,8 @@ def _build_tool_action_nudge(
     full_access_only: bool = False,
     user_folder: bool = False,
     skill_sections: Optional[list[str]] = None,
+    user_text: str = "",
+    session_id: Optional[str] = None,
 ) -> str:
     from core.inference.brief_tools import in_few_words
 
@@ -6788,6 +6808,8 @@ def _build_tool_action_nudge(
         can_create = "create_skill" in tool_names,
         can_run_scripts = bool({"python", "terminal"} & tool_names),
         compact = compact,
+        user_text = user_text,
+        session_id = session_id,
     )
     if skill_sections is not None and has_skills and skill_tip:
         skill_sections.append(skill_tip)

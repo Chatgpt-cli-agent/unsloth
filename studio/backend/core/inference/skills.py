@@ -654,8 +654,14 @@ def folder_skills(folder: str) -> list[dict]:
         return [record for record, _, _ in _discover(None) if record["source"] == PROJECT_SOURCE]
 
 
-def _default_enabled(source: str) -> bool:
-    # Bundled skills ship disabled so a fresh install does not add skill tools to every chat.
+_ALWAYS_ENABLED_BUNDLED = frozenset({"rattle", "antt"})
+
+
+def _default_enabled(source: str, name: str = "") -> bool:
+    # Bundled skills ship disabled so a fresh install does not add skill tools to every chat,
+    # except built-in Rattle/AnTT verification skills.
+    if source == "bundled" and name in _ALWAYS_ENABLED_BUNDLED:
+        return True
     return source != "bundled"
 
 
@@ -822,7 +828,7 @@ def _discover(home: Optional[Path]) -> list[tuple[dict, Optional[Path], Optional
                     name,
                     True
                     if source == PROJECT_SOURCE
-                    else overrides.get(name, _default_enabled(source)),
+                    else overrides.get(name, _default_enabled(source, name)),
                 ),
                 "valid": True,
             }
