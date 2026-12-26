@@ -63,3 +63,57 @@ def test_duplicate_read_guard_flags_and_resets_on_edit():
     assert warn is not None and "Duplicate read detected" in warn
     guard.record_edit()
     assert guard.record_read("foo.py") is None
+
+
+def test_objective_updates_and_extracts_explicit_items():
+    with tempfile.TemporaryDirectory() as tmp:
+        ta.reset_session_acceptance("t-update")
+        ta.build_acceptance_context(
+            "t-update",
+            "had to start a new chat because the last one was too long",
+            data_dir=tmp,
+        )
+        block = ta.build_acceptance_context(
+            "t-update",
+            "Please fix the auth refresh bug:\n- Update token expiry check\n- Add regression test",
+            data_dir=tmp,
+        )
+        tracker = ta.get_session_acceptance("t-update", data_dir=tmp)
+        assert "fix the auth refresh bug" in tracker.state["objective"]
+        assert len(tracker.state["items"]) == 2
+        assert not tracker.can_complete()["ok"]
+        assert "2 mandatory item(s) remain pending" in block
+
+
+def test_all_chat_nudge_call_sites_pass_user_text_and_session_id():
+    import ast
+
+    inf_path = Path(__file__).resolve().parents[1] / "routes" / "inference.py"
+    tree = ast.parse(inf_path.read_text(encoding="utf-8"))
+    skipped_token_counters = {"_mlx_count_chat_tokens", "chat_count_tokens"}
+    checked = 0
+
+    class Visitor(ast.NodeVisitor):
+        def __init__(self):
+            self.func_stack = []
+
+        def visit_FunctionDef(self, node):
+            self.func_stack.append(node.name)
+            self.generic_visit(node)
+            self.func_stack.pop()
+
+        visit_AsyncFunctionDef = visit_FunctionDef
+
+        def visit_Call(self, node):
+            nonlocal checked
+            if isinstance(node.func, ast.Name) and node.func.id == "_build_tool_action_nudge":
+                enclosing = self.func_stack[-1] if self.func_stack else ""
+                if enclosing not in skipped_token_counters:
+                    kws = {kw.arg for kw in node.keywords if kw.arg}
+                    assert "user_text" in kws, f"{enclosing}:{node.lineno} missing user_text="
+                    assert "session_id" in kws, f"{enclosing}:{node.lineno} missing session_id="
+                    checked += 1
+            self.generic_visit(node)
+
+    Visitor().visit(tree)
+    assert checked >= 6, f"Expected >= 6 wired chat call sites, found {checked}"

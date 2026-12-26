@@ -42,9 +42,11 @@ class TaskAcceptanceTracker:
         self.state["updated_at"] = _now_iso()
         self.path.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
 
-    def record_objective(self, text: str) -> None:
+    def record_objective(self, text: str, *, force: bool = False) -> None:
         clean = (text or "").strip()
-        if clean and not self.state["objective"]:
+        if not clean:
+            return
+        if force or not self.state["objective"]:
             self.state["objective"] = clean[:1200]
             self._save()
 
@@ -154,17 +156,47 @@ def reset_session_acceptance(session_id: str | None) -> None:
         _SESSION_READ_GUARDS.pop(key, None)
 
 
+import re
+
+_TASK_VERB_RE = re.compile(
+    r"\b(add|build|create|debug|deploy|edit|fix|implement|install|integrate|migrate|"
+    r"patch|refactor|remove|replace|restart|restore|rewrite|setup|set up|sync|test|"
+    r"update|upgrade|verify|wire|write)\b",
+    re.I,
+)
+_REQ_ITEM_RE = re.compile(r"(?:^|\n)\s*(?:[-*•]|\d+[.)])\s+(.{8,200})")
+
+
+def _looks_like_new_task(text: str) -> bool:
+    s = (text or "").strip()
+    if len(s) < 20:
+        return False
+    return bool(_TASK_VERB_RE.search(s))
+
+
 def build_acceptance_context(
     session_id: str | None,
     user_text: str = "",
     *,
     data_dir: str | Path | None = None,
 ) -> str:
-    """Persist objective and return compact <task_acceptance> block when active."""
+    """Persist current task objective & explicit checklist items and return <task_acceptance> block."""
     if not session_id:
         return ""
     tracker = get_session_acceptance(session_id, data_dir=data_dir)
     clean = (user_text or "").strip()
-    if clean and len(clean) >= 16 and not tracker.state["objective"]:
-        tracker.record_objective(clean)
+    if clean and len(clean) >= 16:
+        if not tracker.state["objective"]:
+            tracker.record_objective(clean)
+        elif _looks_like_new_task(clean) and clean[:1200] != tracker.state["objective"]:
+            # Update objective when the user gives a new actionable task instead of freezing on turn 1.
+            tracker.record_objective(clean, force=True)
+        # Extract explicit bullet/numbered requirements into persistent items when present.
+        import hashlib
+        for m in _REQ_ITEM_RE.finditer(clean):
+            label = m.group(1).strip()
+            if label:
+                item_id = f"req-{hashlib.sha1(label.lower().encode('utf-8')).hexdigest()[:8]}"
+                if not any(it.get("id") == item_id for it in tracker.state["items"]):
+                    tracker.upsert_item(item_id, label, status="pending")
     return tracker.format_context_block()
