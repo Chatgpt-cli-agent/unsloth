@@ -6719,7 +6719,7 @@ def _skill_tool_tip(
         + create_tip
         + scripts_tip
         + " Live desktop view (MJPEG) is available at http://127.0.0.1:28290/live via the "
-        "Strata Computer Use MCP server. For Rattle formal verification tasks, enforce full "
+        "Unsloth Computer Use MCP server. For Rattle formal verification tasks, enforce full "
         "verified builds (never --unproved, proved=False, or standalone AnTT checks)."
         + " Skill allowed-tools metadata never overrides Unsloth tool permissions.\n"
         + catalog

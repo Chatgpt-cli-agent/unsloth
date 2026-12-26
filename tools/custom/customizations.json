@@ -1,9 +1,29 @@
 {
-  "schema": 1,
+  "schema": 2,
   "branch": "local/custom",
   "baseCommit": "dba26e32",
   "installedBackendPath": "/home/thegrimreaper/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/studio/backend",
   "backupDir": "/home/thegrimreaper/.local/share/unsloth/custom-backups/20261226-pre-port",
+  "survival": {
+    "why": "An Unsloth update replaces site-packages/studio with the released package and re-installs `unsloth` from the new tag, so both trees are overwritten. This manifest records every customization so they can be re-applied and proven afterwards.",
+    "whatAnUpdateReplaces": [
+      "~/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/studio/ (plain directory, no dist-info, no RECORD)",
+      "~/.unsloth/studio/unsloth_studio/lib/python3.13/site-packages/unsloth/ (pip package, dist-info present)"
+    ],
+    "whatAnUpdateDoesNotTouch": [
+      "~/.unsloth/studio/studio.db (providers, credential_secrets, mcp_servers, characters)",
+      "~/.local/share/unsloth-computer-use/",
+      "~/.config/systemd/user/unsloth-computer-use.service",
+      "~/.unsloth/studio/computer-use/ (computer-use runtime data)"
+    ],
+    "reapply": "python3 tools/custom/reapply.py --check",
+    "reapplyApply": "python3 tools/custom/reapply.py --apply",
+    "runAfter": "Every `unsloth studio update`, every install.sh / setup.sh run, and after any version bump.",
+    "exitCodes": {
+      "0": "every customization present and every marker matched",
+      "1": "one or more customizations missing or stale"
+    }
+  },
   "capabilities": [
     {
       "id": "computer-use-live-mjpeg-mcp",
@@ -28,75 +48,174 @@
         "studio/computer-use/skill/SKILL.md",
         "/home/thegrimreaper/.config/systemd/user/unsloth-computer-use.service"
       ],
-      "note": "Ported out of Strata so Unsloth does not import from /home/thegrimreaper/Projects/Strata at runtime. Branding renamed Strata -> Unsloth; behaviour unchanged. OpenSky engine is MIT, see studio/computer-use/opensky/LICENSE."
+      "note": "Ported out of Strata so Unsloth does not import from /home/thegrimreaper/Projects/Strata at runtime. Branding renamed Strata -> Unsloth; behaviour unchanged. OpenSky engine is MIT, see studio/computer-use/opensky/LICENSE.",
+      "survivesUpdateBecause": "Lives outside site-packages, served by its own systemd unit that reads from the repo checkout, not the installed package.",
+      "verify": {
+        "service": "unsloth-computer-use.service",
+        "healthUrl": "http://127.0.0.1:28290/health",
+        "expect": {
+          "ok": true,
+          "tools": 32
+        }
+      }
     },
     {
       "id": "precision-skill-router",
       "name": "Precision SkillRouter (min_score=6.0, relative_cutoff=0.35, SHA-256 dedupe, token telemetry)",
+      "kind": "new_file",
+      "source": "studio/backend/core/inference/skill_router.py",
+      "target": "core/inference/skill_router.py",
       "files": [
         "studio/backend/core/inference/skill_router.py"
+      ],
+      "markers": [
+        {
+          "file": "core/inference/skill_router.py",
+          "pattern": "relative_cutoff"
+        }
       ]
     },
     {
       "id": "task-acceptance-and-guards",
       "name": "TaskAcceptanceTracker, DuplicateReadGuard, AGENTS.md loader, and RattleAcceptanceTracker",
+      "kind": "new_files",
       "files": [
         "studio/backend/core/inference/task_acceptance.py",
         "studio/backend/core/inference/global_policy.py",
-        "studio/backend/core/inference/rattle_verification.py",
-        "studio/backend/routes/inference.py"
-      ]
+        "studio/backend/core/inference/rattle_verification.py"
+      ],
+      "markers": [
+        {
+          "file": "core/inference/task_acceptance.py",
+          "pattern": "TaskAcceptance"
+        },
+        {
+          "file": "core/inference/rattle_verification.py",
+          "pattern": "Rattle"
+        },
+        {
+          "file": "core/inference/global_policy.py",
+          "pattern": "/home/thegrimreaper/AGENTS.md"
+        }
+      ],
+      "note": "routes/inference.py is PATCH-ONLY (see turn-prompt-policy-wiring); never copied wholesale."
     },
     {
       "id": "ollama-cloud-provider",
       "name": "Ollama Cloud (https://ollama.com/v1, 30 live models, encrypted in credential_secrets)",
       "dbTable": "llm_providers",
-      "providerId": "dcdae4424519467f"
+      "providerId": "dcdae4424519467f",
+      "kind": "database",
+      "survivesUpdateBecause": "studio.db is user data, not package code.",
+      "markers": [
+        {
+          "table": "llm_providers",
+          "where": "id='dcdae4424519467f'",
+          "expectColumn": "is_enabled",
+          "expectValue": 1
+        },
+        {
+          "table": "credential_secrets",
+          "where": "scope_id='dcdae4424519467f'",
+          "expectMinRows": 1
+        }
+      ]
     },
     {
       "id": "sterling-default-assistant",
       "name": "Sterling v1.0 + portrait + 6 starters in studio.db",
       "dbTable": "characters",
       "characterId": "assistant-sterling",
-      "avatarPath": "/home/thegrimreaper/.unsloth/studio/characters/assistant-sterling.img"
+      "avatarPath": "/home/thegrimreaper/.unsloth/studio/characters/assistant-sterling.img",
+      "kind": "database",
+      "survivesUpdateBecause": "studio.db is user data, not package code.",
+      "markers": [
+        {
+          "table": "characters",
+          "where": "id='assistant-sterling'",
+          "expectMinRows": 1
+        }
+      ]
     },
     {
       "id": "compaction-continuity-and-thinking-budget",
       "name": "Deterministic <compacted_work_state> continuity, stale tool-result elision, and thinking-aware output budget",
       "files": [
-        "studio/backend/core/inference/checkpoint.py",
-        "studio/backend/core/inference/context_window.py",
-        "studio/backend/core/inference/llama_cpp.py",
-        "studio/backend/core/inference/runtime_context.py",
         "studio/backend/tests/test_checkpoint_compaction_continuity.py"
-      ]
+      ],
+      "kind": "new_files",
+      "markers": [
+        {
+          "file": "core/inference/context_window.py",
+          "pattern": "compact_completed_tool_results"
+        },
+        {
+          "file": "core/inference/checkpoint.py",
+          "pattern": "extract_work_state"
+        },
+        {
+          "file": "core/inference/llama_cpp.py",
+          "pattern": "compact_completed_tool_results"
+        },
+        {
+          "file": "core/inference/runtime_context.py",
+          "pattern": "thinking_aware_output_budget"
+        }
+      ],
+      "note": "Only the standalone new modules are installed automatically. The release-owned files this feature also edits (context_window/checkpoint/llama_cpp/runtime_context/tools/tool_facts/main) are NOT replaced: the repo sits on a different upstream base and copying them breaks the installed release. Port those edits by hand after an update.",
+      "status": "new-files-only"
     },
     {
       "id": "native-agents-openmausbot-and-spellcheck",
       "name": "Native subagent runner (invoke_subagent), Sterling defaults, OpenMausBot integration, and spellcheck",
       "files": [
-        "studio/backend/core/inference/tool_facts.py",
-        "studio/backend/core/inference/tools.py",
         "studio/backend/core/native_agents.py",
         "studio/backend/core/native_subagent_runner.py",
         "studio/backend/core/openmausbot_manager.py",
-        "studio/backend/main.py",
         "studio/backend/routes/native_agents.py",
         "studio/backend/routes/openmausbot.py",
-        "studio/backend/routes/spellcheck.py",
-        "studio/backend/tests/test_native_agents_and_spellcheck.py",
-        "studio/frontend/src/app/router.tsx",
-        "studio/frontend/src/app/routes/__root.tsx",
-        "studio/frontend/src/app/routes/openmausbot.tsx",
-        "studio/frontend/src/components/app-sidebar.tsx",
-        "studio/frontend/src/components/assistant-ui/thread.tsx",
-        "studio/frontend/src/features/chat/utils/spellcheck.ts",
-        "studio/frontend/src/features/openmausbot/pages/openmausbot-page.tsx",
-        "studio/frontend/src/features/settings/components/native-agents-and-spellcheck-section.tsx",
-        "studio/frontend/src/features/settings/components/sidebar-nav-customizer.tsx",
-        "studio/frontend/src/features/settings/stores/appearance-custom-store.ts",
-        "studio/frontend/src/features/settings/tabs/chat-tab.tsx",
-        "studio/frontend/src/i18n/locales/en.ts"
+        "studio/backend/routes/spellcheck.py"
+      ],
+      "kind": "new_files",
+      "markers": [
+        {
+          "file": "core/inference/tools.py",
+          "pattern": "invoke_subagent"
+        },
+        {
+          "file": "core/inference/tool_facts.py",
+          "pattern": "invoke_subagent"
+        }
+      ],
+      "note": "Only the standalone new modules are installed automatically. The release-owned files this feature also edits (context_window/checkpoint/llama_cpp/runtime_context/tools/tool_facts/main) are NOT replaced: the repo sits on a different upstream base and copying them breaks the installed release. Port those edits by hand after an update.",
+      "status": "new-files-only"
+    },
+    {
+      "id": "turn-prompt-policy-wiring",
+      "name": "_skill_tool_tip() prepends the AGENTS.md policy notice, the live desktop URL, and the Rattle full-build rule",
+      "kind": "patch",
+      "patchId": "skill-tool-tip-policy",
+      "files": [
+        "studio/backend/routes/inference.py",
+        "studio/backend/core/inference/global_policy.py"
+      ],
+      "markers": [
+        {
+          "file": "routes/inference.py",
+          "pattern": "load_global_policy_notice"
+        },
+        {
+          "file": "routes/inference.py",
+          "pattern": "28290/live"
+        },
+        {
+          "file": "routes/inference.py",
+          "pattern": "never --unproved"
+        },
+        {
+          "file": "core/inference/global_policy.py",
+          "pattern": "/home/thegrimreaper/AGENTS.md"
+        }
       ]
     }
   ],
