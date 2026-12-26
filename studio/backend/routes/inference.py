@@ -6748,11 +6748,19 @@ def _skill_tool_tip(
         "needs one, tell the user it needs Unsloth Studio's local Tools."
     )
     from core.inference.global_policy import load_global_policy_notice
+    from core.inference.long_term_memory import build_long_term_memory_block
     from core.inference.rattle_verification import build_rattle_activation_notice
     from core.inference.skill_router import route_skills_for_turn
     from core.inference.task_acceptance import build_acceptance_context
     policy_prefix = load_global_policy_notice()
     prefix = f"{policy_prefix}\n\n" if policy_prefix else ""
+    memory_block = ""
+    try:
+        mem = build_long_term_memory_block(user_text = user_text, session_id = session_id)
+        if mem:
+            memory_block = f"\n\n{mem}"
+    except Exception:
+        memory_block = ""
     routed_block = ""
     if user_text:
         try:
@@ -6784,6 +6792,7 @@ def _skill_tool_tip(
         "verified builds (never --unproved, proved=False, or standalone AnTT checks)."
         + " Skill allowed-tools metadata never overrides Unsloth tool permissions.\n"
         + catalog
+        + memory_block
         + routed_block
         + acceptance_block
         + rattle_notice

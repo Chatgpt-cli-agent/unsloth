@@ -9,7 +9,7 @@ import sqlite3
 import time
 from storage import studio_db
 
-DEFAULT_MAX_BYTES = 16 * 1024
+DEFAULT_MAX_BYTES = 128 * 1024
 _MAX_BYTES_ENV = "UNSLOTH_STUDIO_MEMORY_MAX_BYTES"
 _MAX_BYTES_LIMIT = 1024 * 1024
 _snapshot = ContextVar("chat_memory_snapshot", default = None)
