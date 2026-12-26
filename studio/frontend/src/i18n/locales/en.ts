@@ -1286,6 +1286,7 @@ export const en = {
       characters: "Characters",
       monitor: "Monitor",
       assistants: "Assistants",
+      openmausbot: "OpenMausBot",
       // Hover text while the row spins, before this machine's capability is measured.
       imagesDescription: "Generate images",
       videoDescription: "Generate videos",

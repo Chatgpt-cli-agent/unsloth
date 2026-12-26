@@ -14401,6 +14401,43 @@ CREATE_SKILL_TOOL = {
 from .view_image import VIEW_IMAGE_TOOL
 
 
+INVOKE_SUBAGENT_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "invoke_subagent",
+        "description": (
+            "Delegate a focused, tool-using engineering task to one of Unsloth's native specialist "
+            "subagents (e.g. knox, roman, jade, bishop, sloane, maya, ledger, or any user-configured "
+            "agent). The subagent runs on-demand in its own independent working context using the "
+            "shared active inference engine (no duplicate model loads), executes real tools, and "
+            "returns a structured report for you to review, integrate, and verify. Use only when "
+            "delegation genuinely helps; otherwise perform the work directly."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "agent_id": {
+                    "type": "string",
+                    "description": "ID or name of the specialist subagent (e.g. 'knox', 'bishop', 'sloane', 'roman', 'maya', 'jade', 'ledger').",
+                },
+                "task": {
+                    "type": "string",
+                    "description": "Clear, actionable engineering task assignment including what to inspect, do, verify, and return.",
+                },
+                "context": {
+                    "type": "string",
+                    "description": "Optional relevant project paths, constraints, decisions, or facts the subagent needs.",
+                },
+                "max_iterations": {
+                    "type": "integer",
+                    "description": "Optional tool-loop step cap for the subagent (default 8, max 12).",
+                },
+            },
+            "required": ["agent_id", "task"],
+        },
+    },
+}
+
 ALL_TOOLS = [
     WEB_SEARCH_TOOL,
     PYTHON_TOOL,
@@ -14410,6 +14447,7 @@ ALL_TOOLS = [
     RENDER_HTML_TOOL,
     SEARCH_KNOWLEDGE_BASE_TOOL,
     SEARCH_CONVERSATION_TOOL,
+    INVOKE_SUBAGENT_TOOL,
 ]
 
 # The client keys the handoff on this opening, since denied or skipped calls also end with tool_end.
@@ -16329,6 +16367,19 @@ def execute_tool(
     if name == "update_todos":
         from .task_list import execute as update_todos
         return update_todos(arguments)
+    if name == "invoke_subagent":
+        from core.native_subagent_runner import run_subagent_task
+        return run_subagent_task(
+            agent_id = str(arguments.get("agent_id") or "").strip(),
+            task = str(arguments.get("task") or "").strip(),
+            context = str(arguments.get("context") or ""),
+            session_id = session_id,
+            thread_id = thread_id,
+            rag_scope = rag_scope,
+            disable_sandbox = disable_sandbox,
+            cancel_event = cancel_event,
+            max_iterations = int(arguments.get("max_iterations") or 8),
+        )
 
     if is_computer_tool(name):
         return execute_computer_tool(

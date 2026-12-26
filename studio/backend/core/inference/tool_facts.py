@@ -10,8 +10,8 @@ from core.inference.computer_use import COMPUTER_TOOL_NAMES
 from core.inference.media_chat_tools import MEDIA_CHAT_TOOLS
 
 STEPWISE = BROWSER_TOOL_NAMES | COMPUTER_TOOL_NAMES
-# Never deduplicated: an identical call is new work.
-REPEATABLE = STEPWISE | MEDIA_CHAT_TOOLS | {"background_task"}
+# Never deduplicated: an identical call is new work (the page as it is now, another image).
+REPEATABLE = STEPWISE | MEDIA_CHAT_TOOLS | {"background_task", "invoke_subagent"}
 _BUILT_IN_READS = frozenset({"view_image"})
 # MCP tools are excluded: readOnlyHint is the server's claim.
 _BUILT_IN_SAFE_RERUNS = frozenset({"web_search", "read_skill"})

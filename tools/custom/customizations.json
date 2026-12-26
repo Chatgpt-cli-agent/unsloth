@@ -45,6 +45,45 @@
       "dbTable": "characters",
       "characterId": "assistant-sterling",
       "avatarPath": "/home/thegrimreaper/.unsloth/studio/characters/assistant-sterling.img"
+    },
+    {
+      "id": "compaction-continuity-and-thinking-budget",
+      "name": "Deterministic <compacted_work_state> continuity, stale tool-result elision, and thinking-aware output budget",
+      "files": [
+        "studio/backend/core/inference/checkpoint.py",
+        "studio/backend/core/inference/context_window.py",
+        "studio/backend/core/inference/llama_cpp.py",
+        "studio/backend/core/inference/runtime_context.py",
+        "studio/backend/tests/test_checkpoint_compaction_continuity.py"
+      ]
+    },
+    {
+      "id": "native-agents-openmausbot-and-spellcheck",
+      "name": "Native subagent runner (invoke_subagent), Sterling defaults, OpenMausBot integration, and spellcheck",
+      "files": [
+        "studio/backend/core/inference/tool_facts.py",
+        "studio/backend/core/inference/tools.py",
+        "studio/backend/core/native_agents.py",
+        "studio/backend/core/native_subagent_runner.py",
+        "studio/backend/core/openmausbot_manager.py",
+        "studio/backend/main.py",
+        "studio/backend/routes/native_agents.py",
+        "studio/backend/routes/openmausbot.py",
+        "studio/backend/routes/spellcheck.py",
+        "studio/backend/tests/test_native_agents_and_spellcheck.py",
+        "studio/frontend/src/app/router.tsx",
+        "studio/frontend/src/app/routes/__root.tsx",
+        "studio/frontend/src/app/routes/openmausbot.tsx",
+        "studio/frontend/src/components/app-sidebar.tsx",
+        "studio/frontend/src/components/assistant-ui/thread.tsx",
+        "studio/frontend/src/features/chat/utils/spellcheck.ts",
+        "studio/frontend/src/features/openmausbot/pages/openmausbot-page.tsx",
+        "studio/frontend/src/features/settings/components/native-agents-and-spellcheck-section.tsx",
+        "studio/frontend/src/features/settings/components/sidebar-nav-customizer.tsx",
+        "studio/frontend/src/features/settings/stores/appearance-custom-store.ts",
+        "studio/frontend/src/features/settings/tabs/chat-tab.tsx",
+        "studio/frontend/src/i18n/locales/en.ts"
+      ]
     }
   ],
   "skillsDir": "/home/thegrimreaper/.agents/skills"

@@ -887,6 +887,134 @@ def compact_completed_tool_arguments(
     return _with_receipts(messages, calls)
 
 
+_RESULT_COMPACTION_FLOOR_CHARS = 1024
+_RESULT_RECEIPT_MARKER = "chars of tool output compacted to save context"
+_ARG_LABEL_KEYS = ("path", "file_path", "filePath", "command", "cmd", "url", "query", "directory", "cwd")
+_RESULT_LABEL_MAX_CHARS = 120
+_RESULT_PREVIEW_MAX_CHARS = 160
+
+
+def _call_metadata_by_site(messages: list[dict]) -> "dict[int, tuple[str, str]]":
+    """Map each tool message index to (tool_name, short_label) from its matching assistant call."""
+    pending: dict[str, list[tuple[str, str]]] = {}
+    meta: dict[int, tuple[str, str]] = {}
+    for index, message in enumerate(messages):
+        role = message.get("role")
+        if role == "assistant":
+            for call in message.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                call_id = call.get("id")
+                function = call.get("function")
+                if not call_id or not isinstance(function, dict):
+                    continue
+                name = str(function.get("name") or "")
+                label = _short_arg_label(function.get("arguments"))
+                pending.setdefault(str(call_id), []).append((name, label))
+            continue
+        if role != "tool":
+            continue
+        call_id = message.get("tool_call_id")
+        if call_id and pending.get(str(call_id)):
+            meta[index] = pending[str(call_id)].pop()
+        else:
+            meta[index] = (str(message.get("name") or ""), "")
+    return meta
+
+
+def _short_arg_label(arguments: Any) -> str:
+    if isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+        except Exception:
+            return ""
+    elif isinstance(arguments, dict):
+        parsed = arguments
+    else:
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    for key in _ARG_LABEL_KEYS:
+        value = parsed.get(key)
+        if isinstance(value, str) and value.strip():
+            one_line = " ".join(value.strip().split())
+            if len(one_line) > _RESULT_LABEL_MAX_CHARS:
+                one_line = one_line[: _RESULT_LABEL_MAX_CHARS - 1] + "…"
+            return f"{key}={one_line}"
+    return ""
+
+
+def _compacted_result_receipt(name: str, label: str, content: str) -> Optional[str]:
+    """Concise receipt replacing a stale large tool result; keeps errors and target metadata."""
+    if not isinstance(content, str) or len(content) < _RESULT_COMPACTION_FLOOR_CHARS:
+        return None
+    if _RESULT_RECEIPT_MARKER in content[:240]:
+        return None
+    head = content[:200].strip().lower()
+    failed = any(marker in head for marker in _FAILED_REPLY_MARKERS)
+    first_line = next((line.strip() for line in content.splitlines() if line.strip()), "")
+    if len(first_line) > _RESULT_PREVIEW_MAX_CHARS:
+        first_line = first_line[: _RESULT_PREVIEW_MAX_CHARS - 1] + "…"
+    target = f" ({label})" if label else ""
+    status = " [FAILED]" if failed else ""
+    tool_label = name or "tool"
+    parts = [f"[{tool_label}{target}{status}: {len(content)} {_RESULT_RECEIPT_MARKER}; full output in transcript/disk."]
+    if failed and first_line:
+        parts.append(f" Error preview: {first_line}")
+    elif first_line:
+        parts.append(f" Start: {first_line}")
+    receipt = "".join(parts) + "]"
+    return receipt if len(receipt) < len(content) else None
+
+
+def compact_completed_tool_results(
+    messages: list[dict],
+    *,
+    protect_last: int = 2,
+    min_chars: int = _RESULT_COMPACTION_FLOOR_CHARS,
+    free_chars: Optional[int] = None,
+) -> tuple[list[dict], int]:
+    """Elide stale large tool outputs oldest-first on the replayed copy while keeping target paths,
+    error previews, and the newest ``protect_last`` messages intact."""
+    if not messages:
+        return messages, 0
+    limit = max(0, len(messages) - int(protect_last or 0))
+    if limit <= 0:
+        return messages, 0
+    meta = _call_metadata_by_site(messages)
+    candidates: list[tuple[int, str, int]] = []
+    for index, message in enumerate(messages[:limit]):
+        if message.get("role") != "tool":
+            continue
+        content = message.get("content")
+        if not isinstance(content, str) or len(content) < min_chars:
+            continue
+        name, label = meta.get(index, (str(message.get("name") or ""), ""))
+        receipt = _compacted_result_receipt(name, label, content)
+        if receipt is not None:
+            candidates.append((index, receipt, len(content) - len(receipt)))
+    if not candidates:
+        return messages, 0
+    if free_chars is not None:
+        selected: list[tuple[int, str, int]] = []
+        freed = 0
+        for item in candidates:
+            if freed >= free_chars:
+                break
+            selected.append(item)
+            freed += item[2]
+        candidates = selected
+    if not candidates:
+        return messages, 0
+    replacements = {index: receipt for index, receipt, _ in candidates}
+    out = [
+        {**message, "content": replacements[index]} if index in replacements else message
+        for index, message in enumerate(messages)
+    ]
+    return out, len(replacements)
+
+
+# Chars per token, roughly 3-4 for code and prose; the exact recount catches any shortfall.
 _ARG_CHARS_PER_TOKEN = 4
 
 

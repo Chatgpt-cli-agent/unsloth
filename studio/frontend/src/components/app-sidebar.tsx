@@ -3767,6 +3767,18 @@ export function AppSidebar() {
         </button>
       ),
     },
+    openmausbot: {
+      icon: AssistantIcon,
+      label: t("shell.navigation.openmausbot"),
+      active: pathname === "/openmausbot",
+      onClick: () => {
+        navigateFromRow({ to: "/openmausbot" });
+        closeMobileIfOpen();
+      },
+      onIntent: () => {
+        preloadSilently(router.preloadRoute({ to: "/openmausbot" }));
+      },
+    },
   };
   const navRowPinned = (item: SidebarNavItemPref) =>
     sidebarNavRowPinned(item, sidebarNavAuto, { projectsSectionShowing });

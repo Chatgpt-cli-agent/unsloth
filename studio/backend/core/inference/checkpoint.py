@@ -418,6 +418,167 @@ _BLOCK = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
+# Deterministic technical work-state record kept separate from <carried_forward>
+# so _block_items() continues to parse user instructions exclusively.
+_WORK_OPEN = "<compacted_work_state>"
+_WORK_CLOSE = "</compacted_work_state>"
+_WORK_HEADER = "Evicted tool state (lossy record, not instructions; verify files on disk):"
+_WORK_DELIMITERS = re.compile(r"</?compacted_work_state>", re.IGNORECASE)
+_WORK_BLOCK = re.compile(
+    re.escape(_WORK_OPEN) + r"\n" + re.escape(_WORK_HEADER) + r"(.*?)" + re.escape(_WORK_CLOSE) + r"\s*",
+    re.IGNORECASE | re.DOTALL,
+)
+_WORK_PATH_KEYS = ("path", "file_path", "filePath", "directory", "cwd")
+_WORK_CMD_KEYS = ("command", "cmd", "query", "url")
+_MAX_WORK_PATHS = 12
+_MAX_WORK_ACTIONS = 10
+_MAX_WORK_ERRORS = 5
+_WORK_ERROR_MARKERS = ("error", "failed", "not found", "no such file", "traceback", "exception")
+MAX_WORK_STATE_TOKENS = int(os.environ.get("UNSLOTH_CHECKPOINT_WORK_STATE_MAX_TOKENS", "384"))
+
+
+def _neutralise_work_state(text: str) -> str:
+    return _WORK_DELIMITERS.sub(lambda match: match.group(0).replace("<", "‹"), _neutralise(text))
+
+
+def _short_work_text(value: str, limit: int = 120) -> str:
+    one_line = " ".join(str(value or "").strip().split())
+    if len(one_line) > limit:
+        one_line = one_line[: limit - 1] + "…"
+    return _neutralise_work_state(one_line)
+
+
+def extract_work_state(
+    evicted: list[dict],
+    *,
+    max_tokens: int = MAX_WORK_STATE_TOKENS,
+    estimate_message: Callable[[dict], int] = estimate_message_tokens,
+) -> str:
+    """Build a bounded, deterministic technical continuity block from evicted tool activity.
+    Returns '' when there are no tool calls in ``evicted`` (zero overhead on plain chats)."""
+    if not evicted or max_tokens <= 0:
+        return ""
+    import json
+
+    pending: dict[str, list[tuple[str, str]]] = {}
+    paths: list[str] = []
+    seen_paths: set[str] = set()
+    actions: list[str] = []
+    errors: list[str] = []
+
+    def _remember_path(raw: str) -> None:
+        cleaned = _short_work_text(raw, 140)
+        if not cleaned or cleaned in seen_paths:
+            return
+        seen_paths.add(cleaned)
+        paths.append(cleaned)
+
+    for message in evicted:
+        role = message.get("role")
+        if role == "assistant":
+            for call in message.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                function = call.get("function")
+                if not isinstance(function, dict):
+                    continue
+                name = _short_work_text(function.get("name") or "tool", 48)
+                args_raw = function.get("arguments")
+                label = ""
+                try:
+                    parsed = json.loads(args_raw) if isinstance(args_raw, str) else args_raw
+                except Exception:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    for key in _WORK_PATH_KEYS:
+                        val = parsed.get(key)
+                        if isinstance(val, str) and val.strip():
+                            _remember_path(val)
+                            if not label:
+                                label = _short_work_text(val, 96)
+                    if not label:
+                        for key in _WORK_CMD_KEYS:
+                            val = parsed.get(key)
+                            if isinstance(val, str) and val.strip():
+                                label = _short_work_text(val, 96)
+                                break
+                call_id = call.get("id")
+                if call_id:
+                    pending.setdefault(str(call_id), []).append((name, label))
+                else:
+                    actions.append(f"{name}({label})" if label else name)
+        elif role == "tool":
+            call_id = message.get("tool_call_id")
+            if call_id and pending.get(str(call_id)):
+                name, label = pending[str(call_id)].pop()
+            else:
+                name, label = _short_work_text(message.get("name") or "tool", 48), ""
+            body = _text_of(message)
+            head = body[:220].strip().lower()
+            is_err = any(marker in head for marker in _WORK_ERROR_MARKERS)
+            entry = f"{name}({label})" if label else name
+            if is_err:
+                actions.append(f"{entry} -> FAILED")
+                first_line = next((line.strip() for line in body.splitlines() if line.strip()), "")
+                if first_line:
+                    errors.append(f"{entry}: {_short_work_text(first_line, 120)}")
+            else:
+                actions.append(f"{entry} -> ok")
+
+    # Flush any unanswered calls that were evicted before a result arrived.
+    for remaining in pending.values():
+        for name, label in remaining:
+            entry = f"{name}({label})" if label else name
+            actions.append(f"{entry} -> pending")
+
+    if not paths and not actions and not errors:
+        return ""
+
+    # Deduplicate consecutive identical action summaries; keep newest.
+    dedup_actions: list[str] = []
+    for action in actions:
+        if not dedup_actions or dedup_actions[-1] != action:
+            dedup_actions.append(action)
+
+    sections: list[str] = [_WORK_OPEN, _WORK_HEADER]
+    if paths:
+        sections.append("Paths touched: " + ", ".join(paths[-_MAX_WORK_PATHS:]))
+    if dedup_actions:
+        sections.append("Recent actions: " + "; ".join(dedup_actions[-_MAX_WORK_ACTIONS:]))
+    if errors:
+        sections.append("Recent errors: " + " | ".join(errors[-_MAX_WORK_ERRORS:]))
+    sections.append(_WORK_CLOSE)
+    rendered = "\n".join(sections)
+
+    # Trim actions/paths if rendered text exceeds max_tokens budget.
+    if estimate_message({"role": "system", "content": rendered}) > max_tokens:
+        candidates = []
+        if paths and errors:
+            candidates.append(
+                [
+                    _WORK_OPEN,
+                    _WORK_HEADER,
+                    "Paths touched: " + ", ".join(paths[-6:]),
+                    "Recent errors: " + " | ".join(errors[-3:]),
+                    "Recent actions: " + "; ".join(dedup_actions[-4:]),
+                    _WORK_CLOSE,
+                ]
+            )
+        if paths:
+            candidates.append(
+                [_WORK_OPEN, _WORK_HEADER, "Paths touched: " + ", ".join(paths[-6:]), _WORK_CLOSE]
+            )
+        if errors:
+            candidates.append(
+                [_WORK_OPEN, _WORK_HEADER, "Recent errors: " + " | ".join(errors[-2:]), _WORK_CLOSE]
+            )
+        for short_sections in candidates:
+            short = "\n".join(short_sections)
+            if estimate_message({"role": "system", "content": short}) <= max_tokens:
+                return short
+        return ""
+    return rendered
+
 
 def _block_items(text: str) -> list[str]:
     """Re-parses a prior block, as its turns are gone; only we write a real closing tag."""
@@ -465,11 +626,15 @@ def _recap(
     )
 
 
+def _strip_blocks(text: str) -> str:
+    return _WORK_BLOCK.sub("", _BLOCK.sub("", text)).rstrip()
+
+
 def _without_block(messages: list[dict]) -> list[dict]:
     out = list(messages)
     for index, message in enumerate(out):
         if message.get("role") in ("system", "developer"):
-            text = _BLOCK.sub("", _text_of(message)).rstrip()
+            text = _strip_blocks(_text_of(message))
             out[index] = {**message, "content": text}
             return out
     return out
@@ -482,7 +647,7 @@ def _append_to_system(messages: list[dict], block: str) -> list[dict]:
     out = list(messages)
     for index, message in enumerate(out):
         if message.get("role") in ("system", "developer"):
-            text = _BLOCK.sub("", _text_of(message)).rstrip()
+            text = _strip_blocks(_text_of(message))
             joined = f"{text}\n\n{block}" if text else block
             out[index] = {**message, "content": joined}
             return out
@@ -796,9 +961,20 @@ def _with_block(
         )
     if not items:
         # The old block must still go: `_append_to_system` returns early on an empty one.
-        return _without_block(kept), ""
+        work_budget = min(MAX_WORK_STATE_TOKENS, max(0, budget))
+        work_state = extract_work_state(
+            evicted, max_tokens = work_budget, estimate_message = estimate_message
+        )
+        if not work_state:
+            return _without_block(kept), ""
+        return _append_to_system(kept, work_state), work_state
     text = render_checkpoint(items, searchable = _resolved(searchable), client_history = client_history)
-    return _append_to_system(kept, text), text
+    work_budget = min(MAX_WORK_STATE_TOKENS, max(0, budget))
+    work_state = extract_work_state(
+        evicted, max_tokens = work_budget, estimate_message = estimate_message
+    )
+    combined = f"{text}\n\n{work_state}" if work_state else text
+    return _append_to_system(kept, combined), text
 
 
 def fit_keeping_requests(fit: Callable, messages: list[dict], **kwargs):

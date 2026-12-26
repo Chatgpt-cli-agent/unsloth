@@ -563,6 +563,9 @@ import routes.browser as _browser_routes
 from routes.llama import router as llama_router
 from routes.engines import router as engines_router
 from routes.llama_compat import is_engine_probe_path, router as llama_compat_router
+from routes.openmausbot import router as openmausbot_router
+from routes.spellcheck import router as spellcheck_router
+from routes.native_agents import router as native_agents_router
 from routes.unsloth_instance import router as unsloth_instance_router
 from routes.whisper import router as whisper_router
 from routes.video_restyle import router as video_restyle_router
@@ -1255,6 +1258,9 @@ async def lifespan(app: FastAPI):
 
     _api_usage_writer_lease = _acquire_api_usage_writer()
     _api_usage_callback_lease = _api_monitor.acquire_terminal_callback(_enqueue_api_usage)
+    from core.openmausbot_manager import openmausbot_manager as _openmausbot_manager
+
+    app.state.openmausbot_start_task = asyncio.create_task(_openmausbot_manager.ensure_started())
     yield
 
     _api_monitor.release_terminal_callback(_api_usage_callback_lease)
@@ -1304,6 +1310,16 @@ async def lifespan(app: FastAPI):
     _research_supervisor = getattr(app.state, "research_supervisor", None)
     if _research_supervisor is not None:
         await _research_supervisor.stop()
+
+    try:
+        from core.openmausbot_manager import openmausbot_manager as _openmausbot_manager
+
+        _openmausbot_start_task = getattr(app.state, "openmausbot_start_task", None)
+        if _openmausbot_start_task is not None:
+            _openmausbot_start_task.cancel()
+        await asyncio.to_thread(_openmausbot_manager.shutdown)
+    except Exception as exc:
+        _lifespan_log.warning("openmausbot subsystem shutdown failed: %s", exc)
 
     _scheduled_task_scheduler = getattr(app.state, "scheduled_task_scheduler", None)
     if _scheduled_task_scheduler is not None:
@@ -1571,7 +1587,7 @@ def _build_csp_uncached(script_nonce: "str | None" = None, *, docs: bool = False
         f"{script_src}; "
         f"{worker_src}; "
         f"{font_src}; "
-        "frame-src 'self'; "
+        "frame-src 'self' http://127.0.0.1:* http://localhost:*; "
         f"frame-ancestors {frame_ancestors}; "
         "form-action 'self'; "
         "base-uri 'self'"
@@ -2393,6 +2409,9 @@ app.include_router(scheduled_tasks_router, prefix = "/api/scheduled-tasks", tags
 app.include_router(personas_router, prefix = "/api/characters/personas", tags = ["characters"])
 app.include_router(character_chats_router, prefix = "/api/characters/chats", tags = ["characters"])
 app.include_router(characters_router, prefix = "/api/characters", tags = ["characters"])
+app.include_router(openmausbot_router, prefix = "/api/openmausbot", tags = ["openmausbot"])
+app.include_router(spellcheck_router)
+app.include_router(native_agents_router)
 app.include_router(library_router, prefix = "/api/library", tags = ["library"])
 app.include_router(profile_stats_router, prefix = "/api/profile", tags = ["profile"])
 app.include_router(datasets_router, prefix = "/api/datasets", tags = ["datasets"])

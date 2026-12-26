@@ -24,6 +24,7 @@ import { Route as libraryRoute } from "./routes/library";
 import { Route as tasksRoute } from "./routes/tasks";
 import { Route as translateRoute } from "./routes/translate";
 import { Route as assistantsRoute } from "./routes/assistants";
+import { Route as openmausbotRoute } from "./routes/openmausbot";
 import { Route as charactersRoute } from "./routes/characters";
 import { Route as characterRoute } from "./routes/characters.$characterId";
 import { Route as characterEditRoute } from "./routes/characters.$characterId.edit";
@@ -46,6 +47,7 @@ const routeTree = rootRoute.addChildren([
   translateRoute,
   charactersRoute,
   assistantsRoute,
+  openmausbotRoute,
   characterRoute,
   characterEditRoute,
   assistantSettingsRoute,

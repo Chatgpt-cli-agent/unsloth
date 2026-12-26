@@ -79,6 +79,10 @@ import {
   ContextWindowUsageRow,
 } from "../components/composer-settings";
 import { SettingsSection } from "../components/settings-section";
+import {
+  NativeAgentsSettingsSection,
+  SpellcheckSettingsSection,
+} from "../components/native-agents-and-spellcheck-section";
 import { useSettingsDialogStore } from "../stores/settings-dialog-store";
 
 // Off the startup bundle: the settings chunk loads eagerly, this section only when the Chat tab opens.
@@ -619,6 +623,10 @@ export function ChatTab() {
       {/* Chat owns composer preferences; the in-composer popovers are shortcuts. */}
       <SettingsSection title={t("composerSettings.title")}>
         <ComposerSettings embedded={true} />
+        <div className="space-y-4 pt-3">
+          <SpellcheckSettingsSection />
+          <NativeAgentsSettingsSection />
+        </div>
         <SettingsRow
           label={t("settings.chat.autoScroll")}
           description={t("settings.chat.autoScrollDescription")}

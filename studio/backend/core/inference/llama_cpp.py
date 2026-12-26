@@ -78,6 +78,8 @@ from core.inference.context_window import (
     prompt_budget,
     prompt_trigger,
     compact_completed_tool_arguments,
+    compact_completed_tool_results,
+    compact_executed_call_arguments,
     compact_newest_tool_arguments,
     compact_refused_tool_arguments,
     _last_index_with_call,
@@ -70275,6 +70277,16 @@ class LlamaCppBackend:
                             "Compaction: the last part of a cut thought goes, its notes stay"
                         )
                         conversation = _short
+                    if _sticky_boundary_applied and _loop_cut:
+                        _trimmed_res, _n_trimmed_res = compact_completed_tool_results(
+                            conversation, protect_last = 2
+                        )
+                        if _n_trimmed_res:
+                            conversation = _trimmed_res
+                            logger.info(
+                                "Compacted %d stale tool result(s) before re-fitting context",
+                                _n_trimmed_res,
+                            )
                     _count_round = _LastCount(
                         lambda fitted: _fit_count_tokens(fitted, safe_tools, _reasoning_kw)
                     )
@@ -73359,6 +73371,26 @@ class LlamaCppBackend:
                                             _pending_args,
                                         )
                                         _turn_rescued[0] = _batch_marker
+                                        # Also elide stale large tool results when arguments alone
+                                        # are not the source of bloat (e.g. terminal/read output).
+                                        _every, _n_res_every = compact_completed_tool_results(
+                                            _every, protect_last = 2
+                                        )
+                                        _n_every += _n_res_every
+                                        _spent_every = None
+                                        if _n_every:
+                                            try:
+                                                # Same stand-in reply as initial sizing; else reply-gated templates drop this call's args from count.
+                                                _spent_every = _fit_count_tokens(
+                                                    [*_every, _size_probe],
+                                                    safe_tools,
+                                                    _reasoning_kw,
+                                                )
+                                            except Exception:
+                                                logger.debug(
+                                                    "result budget rescue: count failed",
+                                                    exc_info = True,
+                                                )
                                         if _spent_every is not None:
                                             _prompt_beside = _spent_every
                                 if _result_budget < int(
@@ -73576,6 +73608,10 @@ class LlamaCppBackend:
                             _fitted, _n_fitted = compact_completed_tool_arguments(
                                 conversation, protect_last = 1, declined = True
                             )
+                            _fitted, _n_res_fitted = compact_completed_tool_results(
+                                _fitted, protect_last = 2
+                            )
+                            _n_fitted += _n_res_fitted
                             _why = "its prompt could not be counted"
                         elif _with_result_tokens > _result_ceiling:
                             _fitted, _n_fitted = compact_newest_tool_arguments(
@@ -73584,6 +73620,14 @@ class LlamaCppBackend:
                                 tokens_to_free = _with_result_tokens - _result_ceiling,
                                 fits = lambda fitted: _with_result(fitted) <= _result_ceiling,
                             )
+                            # If argument compaction alone left the prompt over ceiling, elide stale tool outputs too.
+                            if _with_result(_fitted) > _result_ceiling:
+                                _fitted, _n_res_fitted = compact_completed_tool_results(
+                                    _fitted,
+                                    protect_last = 2,
+                                    free_chars = max(1, (_with_result(_fitted) - _result_ceiling) * 4),
+                                )
+                                _n_fitted += _n_res_fitted
                             _why = (
                                 f"prompt was {_with_result_tokens} tokens against a "
                                 f"{_result_ceiling}-token ceiling"

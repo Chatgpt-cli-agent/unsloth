@@ -98,6 +98,7 @@ export const SIDEBAR_NAV_ITEM_IDS = [
   "export",
   "monitor",
   "assistants",
+  "openmausbot",
 ] as const;
 
 export type SidebarNavItemId = (typeof SIDEBAR_NAV_ITEM_IDS)[number];
@@ -144,6 +145,7 @@ export const SIDEBAR_NAV_DEFAULT_PINNED: Record<SidebarNavItemId, boolean> = {
   characters: false,
   monitor: false,
   assistants: false,
+  openmausbot: true,
 };
 
 const SHIPPED_SIDEBAR_NAV_DEFAULTS: SidebarNavItemPref[][] = [

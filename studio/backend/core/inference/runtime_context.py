@@ -77,6 +77,29 @@ def generation_budget_for_window(
     return free if free > 0 else UNSET_GENERATION_BUDGET
 
 
+def thinking_aware_output_budget(
+    window: Optional[int],
+    prompt_length: int,
+    requested_max_tokens: Optional[int],
+    *,
+    thinking_enabled: bool = False,
+    min_answer_headroom: int = 1024,
+) -> Optional[int]:
+    """Ensure thinking/reasoning models keep room for both reasoning and the final answer
+    when sufficient free context headroom exists. Never disables thinking and never imposes
+    a hard global cap."""
+    base = generation_budget_for_window(window, prompt_length, requested_max_tokens)
+    if not thinking_enabled or not window or base is None:
+        return base
+    free = int(window) - int(prompt_length)
+    if free <= base:
+        return base
+    # Only widen tight caps when the window genuinely has room left (bounded to <= 25% of window
+    # above the caller's request so prompt space is never starved).
+    target_min = max(base, min(int(window) // 4, int(base) + int(min_answer_headroom)))
+    return min(free, target_min)
+
+
 def generation_budget_within_context(
     model: Any, prompt_length: int, max_new_tokens: Optional[int]
 ) -> Optional[int]:

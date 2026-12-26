@@ -53,6 +53,7 @@ const ITEM_META: Record<
   translate: { icon: AiTranslateIcon, labelKey: "shell.navigation.translate" },
   characters: { icon: MaskTheater02Icon, labelKey: "shell.navigation.characters" },
   assistants: { icon: AssistantIcon, labelKey: "shell.navigation.assistants" },
+  openmausbot: { icon: AssistantIcon, labelKey: "shell.navigation.openmausbot" },
   monitor: { icon: ActivityIcon, labelKey: "shell.navigation.monitor" },
 };
 

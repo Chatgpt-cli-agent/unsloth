@@ -19,7 +19,13 @@ import { addressName } from "@/features/profile";
 import { AiSpeechIcon, AssistantIcon, BookmarkIcon, FileSearchIcon, FilterHorizontalCircleIcon, TrashIcon } from "@/lib/hugeicons-derived";
 import { createPortal } from "react-dom";
 import {
+  getCachedSpellcheckSettings,
+  loadSpellcheckSettings,
+  maybeAutocorrectLastWord,
+} from "@/features/chat/utils/spellcheck";
+import {
   canQueueReadAttachment,
+  canQueueTextAttachment,
   normalizeQueuedPrompt,
   prepareQueuedPromptFiles,
   queuedPromptHasContent,
@@ -6669,6 +6675,9 @@ const Composer: FC<{
                 disabled={disabled}
                 aria-label={overlay ? t("chatComposer.imageEditInput") : t("chatComposer.messageInput")}
                 dir="auto"
+                spellCheck={getCachedSpellcheckSettings().enabled}
+                autoCorrect={getCachedSpellcheckSettings().autocorrect ? "on" : "off"}
+                lang={getCachedSpellcheckSettings().language.replace("_", "-")}
                 {...inputProps}
                 cancelOnEscape={escapeCancels}
                 onScrollCapture={(event) =>
@@ -6677,11 +6686,23 @@ const Composer: FC<{
                 onInputCapture={(event) =>
                   markComposerScrollEdges(event.currentTarget)
                 }
-                onFocusCapture={(event) =>
-                  markComposerScrollEdges(event.currentTarget)
-                }
+                onFocusCapture={(event) => {
+                  markComposerScrollEdges(event.currentTarget);
+                  void loadSpellcheckSettings();
+                }}
                 // Capture, so inputProps keeps the handlers it already owns.
-                onKeyDownCapture={notePlainPasteChord}
+                onKeyDownCapture={(event) => {
+                  notePlainPasteChord(event);
+                  if (
+                    !event.nativeEvent.isComposing &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.altKey &&
+                    (event.key === " " || event.key === "." || event.key === "," || event.key === "!" || event.key === "?")
+                  ) {
+                    maybeAutocorrectLastWord(event.currentTarget);
+                  }
+                }}
                 onKeyUpCapture={endPlainPasteChord}
                 onBlurCapture={endPlainPasteChord}
                 addAttachmentOnPaste={false}
@@ -10202,6 +10223,9 @@ const EditComposer: FC = () => {
           className="aui-edit-composer-input w-full resize-none bg-transparent px-5 py-3.5 text-foreground outline-none"
           autoFocus={true}
           dir="auto"
+          spellCheck={getCachedSpellcheckSettings().enabled}
+          autoCorrect={getCachedSpellcheckSettings().autocorrect ? "on" : "off"}
+          lang={getCachedSpellcheckSettings().language.replace("_", "-")}
           {...inputProps}
           {...markdownPaste}
         />
