@@ -14,10 +14,14 @@ import datetime
 import json
 import re
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
 _DEFAULT_DB_PATH = Path.home() / ".unsloth" / "studio" / "studio.db"
+_DEFAULT_ACCEPTANCE_DIR = Path.home() / ".unsloth" / "studio" / "acceptance"
+_LAST_PRUNE_TS: float = 0.0
+_PRUNE_INTERVAL_SECONDS = 86_400.0  # once per 24h
 _CONTINUITY_RE = re.compile(
     r"\b(last\s+(?:chat|session|post|time|conversation|thread)|"
     r"remember|earlier|previous(?:ly)?|before|"
@@ -210,6 +214,62 @@ def recall_prior_chats(
         con.close()
 
 
+def prune_stale_acceptance_files(
+    acceptance_dir: str | Path | None = None,
+    *,
+    exclude_session_id: str | None = None,
+    max_age_days: int = 30,
+    max_files: int = 200,
+    force: bool = False,
+) -> int:
+    """Self-prune old acceptance JSON files so disk usage stays bounded forever.
+
+    Never deletes chat threads, messages, or learned_memory.
+    """
+    global _LAST_PRUNE_TS
+    now = time.time()
+    if not force and (now - _LAST_PRUNE_TS) < _PRUNE_INTERVAL_SECONDS:
+        return 0
+    _LAST_PRUNE_TS = now
+
+    root = Path(acceptance_dir) if acceptance_dir else _DEFAULT_ACCEPTANCE_DIR
+    if not root.is_dir():
+        return 0
+
+    safe_excl = ""
+    if exclude_session_id:
+        safe_excl = "".join(c if c.isalnum() or c in "_-" else "_" for c in exclude_session_id) + ".json"
+
+    cutoff = now - (max_age_days * 86_400)
+    files: list[tuple[float, Path]] = []
+    removed = 0
+    for f in root.glob("*.json"):
+        if f.name == safe_excl:
+            continue
+        try:
+            mtime = f.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < cutoff:
+            try:
+                f.unlink()
+                removed += 1
+            except OSError:
+                pass
+        else:
+            files.append((mtime, f))
+
+    if len(files) > max_files:
+        files.sort(key=lambda x: x[0])  # oldest first
+        for _, f in files[: len(files) - max_files]:
+            try:
+                f.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def build_long_term_memory_block(
     *,
     user_text: str = "",
@@ -217,7 +277,13 @@ def build_long_term_memory_block(
     db_path: str | Path | None = None,
     max_chars: int = 2400,
 ) -> str:
-    """Format a compact <long_term_memory> block for automatic prompt injection."""
+    """Format a strictly bounded <long_term_memory> block and trigger daily cleanup."""
+    if not session_id:
+        return ""
+    try:
+        prune_stale_acceptance_files(exclude_session_id=session_id)
+    except Exception:
+        pass
     data = recall_prior_chats(
         user_text=user_text,
         exclude_thread_id=session_id,
@@ -240,7 +306,10 @@ def build_long_term_memory_block(
         lines.append("Relevant excerpts:")
         for m in data["matches"]:
             lines.append(f"- [{m['title']} · {m['role']} · {m['when']}] {m['snippet']}")
-    block = "<long_term_memory>\n" + "\n".join(lines) + "\n</long_term_memory>"
-    if len(block) > max_chars + 400:
-        block = block[: max_chars + 360] + "\n</long_term_memory>"
-    return block
+    open_tag = "<long_term_memory>\n"
+    close_tag = "\n</long_term_memory>"
+    body = "\n".join(lines)
+    budget = max(64, max_chars - len(open_tag) - len(close_tag))
+    if len(body) > budget:
+        body = body[: budget - 1].rstrip() + "…"
+    return f"{open_tag}{body}{close_tag}"

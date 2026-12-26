@@ -66,7 +66,59 @@ def test_recalls_prior_threads_and_excludes_current_session():
 
 
 def test_returns_empty_gracefully_when_db_missing():
-    assert ltm.build_long_term_memory_block(user_text="hello", db_path="/nonexistent/studio.db") == ""
+    assert ltm.build_long_term_memory_block(user_text="hello", session_id="s1", db_path="/nonexistent/studio.db") == ""
+
+
+def test_session_id_none_fails_closed():
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "studio.db"
+        _make_db(db)
+        assert ltm.build_long_term_memory_block(user_text="emerald shader", session_id=None, db_path=db) == ""
+
+
+def test_strict_max_chars_bound():
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "studio.db"
+        _make_db(db)
+        block = ltm.build_long_term_memory_block(
+            user_text="emerald shader budgetprobe",
+            session_id="t_cur",
+            db_path=db,
+            max_chars=260,
+        )
+        assert block.startswith("<long_term_memory>\n")
+        assert block.endswith("\n</long_term_memory>")
+        assert len(block) <= 260
+
+
+def test_prune_stale_acceptance_files_keeps_active_and_caps_count():
+    import os
+    import time
+
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        old_time = time.time() - (45 * 86_400)
+        old_file = d / "old_chat.json"
+        old_file.write_text("{}")
+        os.utime(old_file, (old_time, old_time))
+
+        active = d / "active_chat.json"
+        active.write_text("{}")
+        os.utime(active, (old_time, old_time))
+
+        for i in range(4):
+            p = d / f"recent_{i}.json"
+            p.write_text("{}")
+            os.utime(p, (time.time() - (4 - i) * 60, time.time() - (4 - i) * 60))
+
+        removed = ltm.prune_stale_acceptance_files(
+            d, exclude_session_id="active_chat", max_age_days=30, max_files=2, force=True
+        )
+        assert removed == 3  # old_chat + recent_0 + recent_1
+        assert active.exists()
+        assert not old_file.exists()
+        assert (d / "recent_2.json").exists()
+        assert (d / "recent_3.json").exists()
 
 
 def test_long_term_memory_wired_in_inference():
