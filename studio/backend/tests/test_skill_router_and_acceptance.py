@@ -120,3 +120,21 @@ def test_all_chat_nudge_call_sites_pass_user_text_and_session_id():
 
     Visitor().visit(tree)
     assert checked >= 6, f"Expected >= 6 wired chat call sites, found {checked}"
+
+
+def test_bypass_env_preserves_owner_home_and_strips_secrets(monkeypatch):
+    from core.inference import tools as tools_mod
+
+    monkeypatch.setenv("HOME", "/home/thegrimreaper")
+    monkeypatch.setenv("HF_TOKEN", "hf_should_be_stripped")
+    monkeypatch.setattr(tools_mod, "is_owner_context", lambda: True)
+    with tempfile.TemporaryDirectory() as tmp:
+        env = tools_mod._build_bypass_env(tmp)
+        assert env["HOME"] == "/home/thegrimreaper"
+        assert "HF_TOKEN" not in env
+
+    monkeypatch.setattr(tools_mod, "is_owner_context", lambda: False)
+    with tempfile.TemporaryDirectory() as tmp:
+        env = tools_mod._build_bypass_env(tmp)
+        assert env["HOME"] == tmp
+        assert "HF_TOKEN" not in env

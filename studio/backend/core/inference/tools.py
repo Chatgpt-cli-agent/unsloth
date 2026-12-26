@@ -10199,7 +10199,10 @@ def _build_bypass_env(workdir: str, *, private_temp_dir: "str | None" = None) ->
         and not _is_cred_location_env_name(k)
     }
     temp_dir = private_temp_dir or _sandbox_temp_dir(workdir)
-    env["HOME"] = workdir
+    # Owner full-access sessions keep the real host HOME so gh, git, ssh, caches, and ~ match
+    # the user's shell; managed/non-owner accounts remain redirected to workdir.
+    real_home = os.environ.get("HOME")
+    env["HOME"] = real_home if (is_owner_context() and real_home) else workdir
     env["TMPDIR"] = temp_dir
     env["TEMP"] = temp_dir
     env["TMP"] = temp_dir

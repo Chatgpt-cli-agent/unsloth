@@ -19,6 +19,8 @@ def load_global_policy_notice() -> str:
         "<global_policy>\n"
         f"Authoritative global operating policy: {AUTHORITATIVE_POLICY_PATH} (never ~/agent.md). "
         "Load project handoffs only when the current task requires them; do not load unrelated "
-        "project history for simple greetings.\n"
+        "project history for simple greetings. "
+        "Host home: /home/thegrimreaper (check absolute paths under /home/thegrimreaper if a "
+        "sandboxed tool ever reports missing config or auth).\n"
         "</global_policy>"
     )
