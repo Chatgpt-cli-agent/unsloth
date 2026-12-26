@@ -255,7 +255,15 @@ class SkillRouter:
         self.used_chars = 0
 
     def refresh(self) -> list[dict[str, Any]]:
-        self.catalog = load_skill_catalog(self.skills_dir)
+        seen: set[str] = set()
+        merged: list[dict[str, Any]] = []
+        bundled_dir = Path(__file__).with_name("bundled_skills")
+        for root in (self.skills_dir, bundled_dir):
+            for entry in load_skill_catalog(root):
+                if entry["slug"] not in seen:
+                    seen.add(entry["slug"])
+                    merged.append(entry)
+        self.catalog = merged
         return self.catalog
 
     def plan_initial(self, text: str, *, budget_chars: int = 16_000) -> dict[str, Any]:
@@ -304,3 +312,38 @@ class SkillRouter:
             "used_chars": self.used_chars,
             "estimated_tokens": math.ceil(self.used_chars / 4),
         }
+
+
+import threading
+
+_ROUTER_LOCK = threading.Lock()
+_SESSION_ROUTERS: dict[str, SkillRouter] = {}
+
+
+def get_session_skill_router(session_id: str | None) -> SkillRouter:
+    key = str(session_id or "default")
+    with _ROUTER_LOCK:
+        router = _SESSION_ROUTERS.get(key)
+        if router is None:
+            router = SkillRouter()
+            _SESSION_ROUTERS[key] = router
+        return router
+
+
+def reset_session_skill_router(session_id: str | None) -> None:
+    key = str(session_id or "default")
+    with _ROUTER_LOCK:
+        _SESSION_ROUTERS.pop(key, None)
+
+
+def route_skills_for_turn(
+    user_text: str,
+    session_id: str | None = None,
+    *,
+    budget_chars: int = 16_000,
+) -> dict[str, Any]:
+    """Automatically select and load only task-relevant skills for the current turn."""
+    if not (user_text or "").strip():
+        return {"selected": [], "activated": [], "block": "", "estimated_tokens": 0}
+    router = get_session_skill_router(session_id)
+    return router.plan_initial(user_text, budget_chars=budget_chars)

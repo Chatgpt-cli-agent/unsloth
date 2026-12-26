@@ -6723,8 +6723,26 @@ def _skill_tool_tip(
     )
     from core.inference.global_policy import load_global_policy_notice
     from core.inference.rattle_verification import build_rattle_activation_notice
+    from core.inference.skill_router import route_skills_for_turn
+    from core.inference.task_acceptance import build_acceptance_context
     policy_prefix = load_global_policy_notice()
     prefix = f"{policy_prefix}\n\n" if policy_prefix else ""
+    routed_block = ""
+    if user_text:
+        try:
+            routed = route_skills_for_turn(user_text, session_id)
+            if routed.get("block"):
+                routed_block = f"\n\n{routed['block']}"
+        except Exception:
+            routed_block = ""
+    acceptance_block = ""
+    if session_id:
+        try:
+            acc = build_acceptance_context(session_id, user_text)
+            if acc:
+                acceptance_block = f"\n\n{acc}"
+        except Exception:
+            acceptance_block = ""
     rattle_notice = build_rattle_activation_notice(user_text = user_text, session_id = session_id)
     return (
         prefix
@@ -6740,6 +6758,8 @@ def _skill_tool_tip(
         "verified builds (never --unproved, proved=False, or standalone AnTT checks)."
         + " Skill allowed-tools metadata never overrides Unsloth tool permissions.\n"
         + catalog
+        + routed_block
+        + acceptance_block
         + rattle_notice
     )
 

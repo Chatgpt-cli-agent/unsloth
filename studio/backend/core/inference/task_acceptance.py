@@ -113,3 +113,58 @@ class DuplicateReadGuard:
                 "with no intervening edit. Reuse findings already in context."
             )
         return None
+
+
+import threading
+
+_ACC_LOCK = threading.Lock()
+_SESSION_TRACKERS: dict[str, TaskAcceptanceTracker] = {}
+_SESSION_READ_GUARDS: dict[str, DuplicateReadGuard] = {}
+_DEFAULT_DATA_DIR = Path.home() / ".unsloth" / "studio"
+
+
+def get_session_acceptance(
+    session_id: str | None,
+    *,
+    data_dir: str | Path | None = None,
+) -> TaskAcceptanceTracker:
+    key = str(session_id or "default")
+    with _ACC_LOCK:
+        tracker = _SESSION_TRACKERS.get(key)
+        if tracker is None or (data_dir is not None and tracker.dir.parent != Path(data_dir)):
+            tracker = TaskAcceptanceTracker(data_dir or _DEFAULT_DATA_DIR, key)
+            _SESSION_TRACKERS[key] = tracker
+        return tracker
+
+
+def get_session_read_guard(session_id: str | None) -> DuplicateReadGuard:
+    key = str(session_id or "default")
+    with _ACC_LOCK:
+        guard = _SESSION_READ_GUARDS.get(key)
+        if guard is None:
+            guard = DuplicateReadGuard()
+            _SESSION_READ_GUARDS[key] = guard
+        return guard
+
+
+def reset_session_acceptance(session_id: str | None) -> None:
+    key = str(session_id or "default")
+    with _ACC_LOCK:
+        _SESSION_TRACKERS.pop(key, None)
+        _SESSION_READ_GUARDS.pop(key, None)
+
+
+def build_acceptance_context(
+    session_id: str | None,
+    user_text: str = "",
+    *,
+    data_dir: str | Path | None = None,
+) -> str:
+    """Persist objective and return compact <task_acceptance> block when active."""
+    if not session_id:
+        return ""
+    tracker = get_session_acceptance(session_id, data_dir=data_dir)
+    clean = (user_text or "").strip()
+    if clean and len(clean) >= 16 and not tracker.state["objective"]:
+        tracker.record_objective(clean)
+    return tracker.format_context_block()

@@ -16807,6 +16807,8 @@ def execute_tool(
             )
             try:
                 from .rattle_verification import observe_file_edit
+                from .task_acceptance import get_session_read_guard
+                get_session_read_guard(session_id).record_edit()
                 rattle_note = observe_file_edit(
                     session_id,
                     arguments.get("path") or arguments.get("file_path"),
